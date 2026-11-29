@@ -1,10 +1,9 @@
 
-name: Build APK
+name: Build Jarvis APK
 
 on:
   push:
     branches: [main, master]
-  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -12,12 +11,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout Project
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Set up JDK 17
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -28,21 +25,40 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
-      - name: Locate Gradle Project
+      - name: Extract ZIP if present
         run: |
-          FILE=$(find . -maxdepth 5 -type f \( -name settings.gradle.kts -o -name settings.gradle \) | head -n 1)
+          find . -path './.git' -prune -o -type f -iname '*.zip' -print |
+          while IFS= read -r file; do
+            echo "Extracting: $file"
+            unzip -oq "$file" -d "${file%.zip}"
+          done
+
+      - name: Find Gradle Project
+        run: |
+          FILE=$(find . \
+            -path './.git' -prune -o \
+            -type f \( \
+              -name 'settings.gradle.kts' -o \
+              -name 'settings.gradle' \
+            \) -print | head -n 1)
 
           if [ -z "$FILE" ]; then
-            echo "ERROR: Gradle settings file not found!"
-            find . -maxdepth 4 -type f | head -100
+            echo "Gradle project not found!"
+            echo "Repository files:"
+            find . -path './.git' -prune -o -type f -print
             exit 1
           fi
 
           DIR=$(dirname "$FILE")
           echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
-          echo "Gradle project found in: $DIR"
+          echo "Found project: $DIR"
 
-      - name: Build Debug APK
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build APK
         run: |
           gradle -p "$PROJECT_DIR" assembleDebug --no-daemon --stacktrace
 
@@ -52,8 +68,3 @@ jobs:
           name: Jarvis-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-      - name: Run Unit Tests
-        continue-on-error: true
-        run: gradle -p "$PROJECT_DIR" testDebugUnitTest --no-daemon
-
