@@ -6,15 +6,18 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Project
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup JDK
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -25,33 +28,30 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
-      - name: Extract ZIP if present
+      - name: Extract Project ZIP
         run: |
-          find . -path './.git' -prune -o -type f -iname '*.zip' -print |
-          while IFS= read -r file; do
-            echo "Extracting: $file"
-            unzip -oq "$file" -d "${file%.zip}"
+          find . -type d -name .git -prune -o -type f -iname '*.zip' -print |
+          while IFS= read -r f; do
+            unzip -oq "$f" -d "${f%.*}"
           done
 
-      - name: Find Gradle Project
+      - name: Find Project
         run: |
-          FILE=$(find . \
-            -path './.git' -prune -o \
-            -type f \( \
-              -name 'settings.gradle.kts' -o \
-              -name 'settings.gradle' \
-            \) -print | head -n 1)
+          FILE=$(find "$GITHUB_WORKSPACE" \
+            -type d -name .git -prune -o \
+            -type f \( -name settings.gradle.kts -o -name settings.gradle \) \
+            -print | head -n 1)
 
           if [ -z "$FILE" ]; then
-            echo "Gradle project not found!"
-            echo "Repository files:"
-            find . -path './.git' -prune -o -type f -print
+            echo "ERROR: settings.gradle not found"
+            find "$GITHUB_WORKSPACE" -maxdepth 5 \
+              -type f -not -path '*/.git/*' -print
             exit 1
           fi
 
           DIR=$(dirname "$FILE")
           echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
-          echo "Found project: $DIR"
+          echo "Project found: $DIR"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
